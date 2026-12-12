@@ -1,0 +1,209 @@
+---
+title: "Actividad física, calidad del sueño y glucosa en ayunas"
+author: "Nombre del estudiante"
+format:
+  html:
+    toc: true
+    number-sections: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# 1. Descripción del conjunto de datos
+
+La base contiene 90 participantes y siete variables: identificador, edad, sexo, nivel de actividad física, calidad del sueño, circunferencia abdominal y glucosa en ayunas. El identificador es nominal y se utiliza únicamente para reconocer a cada participante. La edad es cuantitativa discreta; la circunferencia abdominal y la glucosa son cuantitativas continuas. Sexo es cualitativa nominal, mientras que actividad física (baja, moderada y alta) y calidad del sueño (regular y buena) son cualitativas ordinales.
+
+```{r}
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(knitr)
+library(car)
+
+datos <- read_csv("datos_salud_actividad_fisica.csv", show_col_types = FALSE) |>
+  mutate(
+    actividad_fisica = factor(actividad_fisica,
+      levels = c("Baja", "Moderada", "Alta"), ordered = TRUE),
+    calidad_sueno = factor(calidad_sueno,
+      levels = c("Regular", "Buena"), ordered = TRUE),
+    sexo = factor(sexo)
+  )
+
+dim(datos)
+str(datos)
+```
+
+# 2. Control de calidad de los datos
+
+```{r}
+control <- data.frame(
+  participantes = nrow(datos),
+  variables = ncol(datos),
+  datos_faltantes = sum(is.na(datos)),
+  registros_duplicados = sum(duplicated(datos))
+)
+kable(control, caption = "Control de calidad de la base")
+```
+
+# 3. Preguntas de investigación e hipótesis
+
+## 3.1. Pregunta A
+
+¿Existe asociación entre el nivel de actividad física y la calidad del sueño?
+
+- H0: No existe asociación entre el nivel de actividad física y la calidad del sueño.
+- H1: Existe asociación entre el nivel de actividad física y la calidad del sueño.
+
+Se utiliza Chi-cuadrado de independencia porque ambas variables son categóricas.
+
+## 3.2. Pregunta B
+
+¿Existen diferencias en los niveles de glucosa según el nivel de actividad física?
+
+- H0: Los promedios de glucosa son iguales en los tres niveles de actividad física.
+- H1: Al menos un promedio de glucosa es diferente.
+
+Se utiliza ANOVA de un factor porque se compara una variable cuantitativa entre tres grupos independientes.
+
+## 3.3. Pregunta C
+
+¿La circunferencia abdominal permite predecir los niveles de glucosa en ayunas?
+
+- H0: La pendiente de la circunferencia abdominal es igual a cero (beta1 = 0).
+- H1: La pendiente de la circunferencia abdominal es distinta de cero (beta1 != 0).
+
+Se utiliza regresión lineal simple porque se evalúa la relación entre dos variables cuantitativas.
+
+# 4. Análisis exploratorio y estadística descriptiva
+
+```{r}
+resumen <- datos |>
+  summarise(
+    n = n(),
+    edad_media = mean(edad_anios),
+    edad_sd = sd(edad_anios),
+    cintura_media = mean(circunferencia_abdominal_cm),
+    cintura_sd = sd(circunferencia_abdominal_cm),
+    glucosa_media = mean(glucosa_ayunas_mg_dl),
+    glucosa_sd = sd(glucosa_ayunas_mg_dl)
+  )
+kable(round(resumen, 2), caption = "Resumen de variables cuantitativas")
+
+kable(as.data.frame(table(datos$sexo)), col.names = c("Sexo", "Frecuencia"))
+kable(as.data.frame(table(datos$actividad_fisica)),
+      col.names = c("Actividad física", "Frecuencia"))
+kable(as.data.frame(table(datos$calidad_sueno)),
+      col.names = c("Calidad del sueño", "Frecuencia"))
+```
+
+# 5. Métodos estadísticos seleccionados
+
+Se seleccionaron tres métodos: Chi-cuadrado de independencia para estudiar asociación entre variables cualitativas; ANOVA de un factor para comparar medias de glucosa entre tres niveles de actividad física; y regresión lineal simple para evaluar si la circunferencia abdominal predice la glucosa en ayunas.
+
+# 6. Aplicación de pruebas estadísticas
+
+## 6.1. Asociación entre actividad física y calidad del sueño
+
+```{r}
+tabla_sueno <- table(datos$actividad_fisica, datos$calidad_sueno)
+kable(tabla_sueno, caption = "Actividad física por calidad del sueño")
+
+prueba_chi <- chisq.test(tabla_sueno, correct = FALSE)
+prueba_chi
+prueba_chi$expected
+
+v_cramer <- sqrt(as.numeric(prueba_chi$statistic) /
+  (sum(tabla_sueno) * min(nrow(tabla_sueno)-1, ncol(tabla_sueno)-1)))
+v_cramer
+```
+
+El análisis obtuvo X² = 7.185, con 2 grados de libertad y p = 0.0275. Como p es menor que 0.05, se rechaza H0. Existe asociación estadísticamente significativa entre actividad física y calidad del sueño. La V de Cramer es aproximadamente 0.283, lo que indica una asociación de magnitud pequeña a moderada. La asociación no demuestra causalidad.
+
+```{r}
+ggplot(datos, aes(x = actividad_fisica, fill = calidad_sueno)) +
+  geom_bar(position = "dodge") +
+  labs(title = "Calidad del sueño según actividad física",
+       x = "Actividad física", y = "Número de participantes",
+       fill = "Calidad del sueño") +
+  theme_minimal()
+```
+
+## 6.2. Diferencias de glucosa según actividad física
+
+```{r}
+resumen_grupos <- datos |>
+  group_by(actividad_fisica) |>
+  summarise(n = n(),
+            media = mean(glucosa_ayunas_mg_dl),
+            desviacion = sd(glucosa_ayunas_mg_dl),
+            mediana = median(glucosa_ayunas_mg_dl))
+kable(round(resumen_grupos, 2),
+      caption = "Glucosa en ayunas por nivel de actividad física")
+
+modelo_anova <- aov(glucosa_ayunas_mg_dl ~ actividad_fisica, data = datos)
+summary(modelo_anova)
+```
+
+Antes de interpretar ANOVA se revisaron los supuestos. La normalidad por grupo no mostró evidencia de desviación significativa (Shapiro-Wilk: p = 0.300, 0.491 y 0.861 para actividad alta, baja y moderada, respectivamente). La prueba de Levene tampoco indicó diferencias significativas de varianzas (p = 0.415).
+
+El ANOVA obtuvo F(2, 87) = 2.674 y p = 0.0746. Como p es mayor que 0.05, no se rechaza H0. No se encontraron diferencias estadísticamente significativas entre los promedios de glucosa de los tres grupos. Aunque los promedios fueron 97.58 mg/dL (baja), 94.85 mg/dL (moderada) y 92.12 mg/dL (alta), la tendencia observada no es suficiente para afirmar que los grupos difieren en la población.
+
+```{r}
+ggplot(datos, aes(x = actividad_fisica, y = glucosa_ayunas_mg_dl,
+                  fill = actividad_fisica)) +
+  geom_boxplot(show.legend = FALSE) +
+  labs(title = "Glucosa en ayunas según actividad física",
+       x = "Actividad física", y = "Glucosa (mg/dL)") +
+  theme_minimal()
+```
+
+## 6.3. Circunferencia abdominal y glucosa en ayunas
+
+```{r}
+modelo_regresion <- lm(glucosa_ayunas_mg_dl ~ circunferencia_abdominal_cm,
+                       data = datos)
+summary(modelo_regresion)
+confint(modelo_regresion)
+shapiro.test(residuals(modelo_regresion))
+```
+
+El modelo estimó la ecuación:
+
+**Glucosa = 52.8735 + 0.4758 × circunferencia abdominal**
+
+La pendiente fue 0.4758 (IC 95 %: 0.2653 a 0.6864), con p = 0.0000215. Por tanto, se rechaza H0 y se identifica una relación lineal positiva estadísticamente significativa. Por cada centímetro adicional de circunferencia abdominal, el modelo estima un aumento promedio de 0.4758 mg/dL de glucosa.
+
+El coeficiente de determinación fue R² = 0.186; es decir, el modelo explica el 18.6 % de la variabilidad observada en la glucosa. Su capacidad predictiva es limitada y existen otros factores que no están incluidos en el modelo. La prueba de Shapiro-Wilk de los residuos obtuvo p = 0.746, sin evidencia de una desviación importante de normalidad.
+
+```{r}
+ggplot(datos, aes(x = circunferencia_abdominal_cm,
+                  y = glucosa_ayunas_mg_dl)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(title = "Circunferencia abdominal y glucosa en ayunas",
+       x = "Circunferencia abdominal (cm)",
+       y = "Glucosa en ayunas (mg/dL)") +
+  theme_minimal()
+```
+
+# 7. Interpretación estadística y biológica
+
+Los resultados muestran una asociación estadísticamente significativa entre el nivel de actividad física y la calidad del sueño. En los datos analizados, el grupo con actividad física alta presentó una mayor proporción de sueño bueno. Sin embargo, al ser un análisis observacional, no se puede afirmar que la actividad física sea la causa de una mejor calidad del sueño.
+
+En cuanto a la glucosa, no se encontraron diferencias estadísticamente significativas entre los niveles de actividad física. Aunque el promedio fue menor en el grupo de actividad alta, la evidencia no permite concluir que exista una diferencia real entre los grupos.
+
+Finalmente, se encontró una relación positiva entre circunferencia abdominal y glucosa en ayunas. Este resultado puede ser relevante desde el punto de vista de la salud metabólica, pero la circunferencia abdominal por sí sola explica una proporción limitada de la variabilidad de la glucosa y no reemplaza una medición clínica.
+
+# 8. Conclusiones
+
+1. Se encontró una asociación estadísticamente significativa entre el nivel de actividad física y la calidad del sueño (p = 0.0275).
+2. No se encontraron diferencias estadísticamente significativas en los niveles de glucosa según la actividad física (p = 0.0746).
+3. La circunferencia abdominal presentó una relación lineal positiva y significativa con la glucosa en ayunas (p = 0.0000215), aunque su capacidad explicativa fue limitada (R² = 0.186).
+4. Los resultados permiten identificar relaciones entre variables, pero no establecer causalidad. Además, al tratarse de datos simulados con fines docentes, las conclusiones se limitan a esta base de datos.
+
+# 9. Reproducibilidad
+
+El análisis se puede reproducir descargando el archivo CSV y este documento `.qmd` en una misma carpeta. Luego se abre el proyecto en RStudio y se renderiza el documento con Quarto. Los paquetes requeridos son `readr`, `dplyr`, `ggplot2`, `knitr` y `car`.
